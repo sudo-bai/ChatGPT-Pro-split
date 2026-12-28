@@ -1,0 +1,33 @@
+{
+  "name": "magpie-weekly-split",
+  "version": "1.0.1",
+  "private": true,
+  "description": "Magpie page plugin for splitting a Codex weekly budget between two local API keys",
+  "author": "sudo-bai",
+  "repository": { "type": "git", "url": "git+https://github.com/sudo-bai/magpie-weekly-split.git" },
+  "homepage": "https://github.com/sudo-bai/magpie-weekly-split#readme",
+  "bugs": { "url": "https://github.com/sudo-bai/magpie-weekly-split/issues" },
+  "type": "module",
+  "main": "./index.mjs",
+  "keywords": ["magpie", "magpie-plugin", "magpie-page", "opencode-plugin", "codex", "chatgpt", "quota"],
+  "files": ["index.mjs", "cli.mjs", "lib", "page", "docs", "README.md", "LICENSE"],
+  "scripts": { "test": "node --test test/*.test.mjs" },
+  "license": "MIT",
+  "magpie": {
+    "name": "订阅周额度切分",
+    "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI2OCIgaGVpZ2h0PSI2OCIgdmlld0JveD0iMCAwIDM0IDM0Ij4KICA8cmVjdCB3aWR0aD0iMzQiIGhlaWdodD0iMzQiIHJ4PSIxMCIgZmlsbD0iIzEyNGI0MCIgLz4KICA8cGF0aCBkPSJNOSAxMGg3djE0SDl6IiBmaWxsPSIjN2ZkZmI3IiAvPgogIDxwYXRoIGQ9Ik0xOSAxMGg2djE0aC02eiIgZmlsbD0iI2ZmZiIgLz4KPC9zdmc+Cg==",
+    "summary": {
+      "zh": "把 ChatGPT 与 Codex 的共享周额度平分给两个本地 Key，在侧栏查看余额，确认用尽后拦截下一笔模型请求。",
+      "zh-TW": "把 ChatGPT 與 Codex 的每週額度平分給兩把本機金鑰，在側欄查看餘額，確認用盡後攔截下一筆模型請求。",
+      "en": "Split a ChatGPT and Codex weekly budget between two local keys, view usage in the sidebar and block new requests when a key runs out."
+    },
+    "page": {
+      "title": "Weekly split",
+      "titles": { "zh": "订阅周额度切分", "zh-TW": "訂閱週額度切分" },
+      "file": "page/index.html",
+      "icon": "page/icon.svg",
+      "service": { "port": 3489, "option": "port" }
+    },
+    "options": { "port": 3489 }
+  }
+}

@@ -1,0 +1,12 @@
+node_modules/
+coverage/
+*.log
+*.zip
+*.sqlite*
+*.db
+.env
+.env.*
+.DS_Store
+weekly-split/
+.verify/
+outputs/
