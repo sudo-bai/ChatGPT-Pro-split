@@ -32,7 +32,7 @@ func TestWeeklySplitPlugin(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
 		case r.URL.Path == "/backend-api/wham/usage":
-			fmt.Fprintf(w, `{"plan_type":"pro","rate_limit":{"allowed":true,"limit_reached":false,"primary_window":{"used_percent":%d,"limit_window_seconds":604800,"reset_at":%d},"secondary_window":null}}`, used.Load(), reset)
+			fmt.Fprintf(w, `{"plan_type":"prolite","rate_limit":{"allowed":true,"limit_reached":false,"primary_window":{"used_percent":%d,"limit_window_seconds":604800,"reset_at":%d},"secondary_window":null}}`, used.Load(), reset)
 		case strings.HasSuffix(r.URL.Path, "/models"):
 			io.WriteString(w, `{"models":[{"slug":"gpt-5.5","visibility":"list","priority":1}]}`)
 		case strings.HasSuffix(r.URL.Path, "/responses"):

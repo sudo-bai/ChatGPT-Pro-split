@@ -143,6 +143,23 @@ test('binding requires a confirmed Pro plan and rejects missing plan before crea
   assert.equal(f.calls.length, 0)
 })
 
+test('Pro 100 is selectable and can bind, resume and dispatch, Business cannot', async (t) => {
+  const { f, a, bind, panel, call } = await setup(t)
+  f.accounts[0].plan = f.plan = 'prolite'
+  f.accounts.push({ ...account, plan: 'self_serve_business_prolite', id: 'biz', pin: 'codex/biz', user: 'biz@example.invalid' })
+  const { accounts } = await (await panel('catalog')).json()
+  assert.equal(accounts[0].proLabel, 'Pro 100')
+  assert.equal(accounts[1].proLabel, undefined)
+  assert.equal((await bind({ pin: 'codex/biz' })).status, 403)
+  assert.equal(f.refreshes.length, 0)
+  assert.equal((await bind()).status, 200)
+  assert.equal((await panel('toggle', { enabled: false })).status, 200)
+  f.now += 31000
+  assert.equal((await panel('toggle', { enabled: true })).status, 200)
+  assert.equal((await call(a.token)).status, 200)
+  assert.equal(f.calls.length, 1)
+})
+
 test('pause rejects both bound keys and resume checks Pro before preserving the ledger', async (t) => {
   const { f, a, b, bind, panel, call, dir } = await setup(t)
   assert.equal((await bind()).status, 200)

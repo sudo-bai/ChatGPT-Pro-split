@@ -99,9 +99,17 @@ test('only an account-wide weekly window counts, even alongside an image pool', 
 
 test('only a confirmed Pro plan can bind, unknown and other tiers fail closed', () => {
   assert.deepEqual(parse({ plan: 'PRO' }), parse())
-  assert.throws(() => parse({ plan: 'plus' }), { code: 'pro_required', status: 403 })
+  for (const plan of ['plus', 'free', 'team', 'business', 'self_serve_business_prolite', 'edu_pro', 'pro_trial', 'unknown']) {
+    assert.throws(() => parse({ plan }), { code: 'pro_required', status: 403 }, plan)
+  }
   assert.throws(() => parse({ plan: '' }), { code: 'plan_unavailable' })
   assert.throws(() => parse({ plan: undefined }), { code: 'plan_unavailable' })
+})
+
+test('Magpie reports personal Pro 100 as prolite and Pro 500 as promax', () => {
+  for (const plan of ['prolite', 'promax']) {
+    assert.deepEqual(parse({ plan: ' ' + plan.toUpperCase() + ' ' }), { ...parse(), plan })
+  }
 })
 
 test('headless Magpie has a fresh dated snapshot even immediately after a successful refresh', () => {
