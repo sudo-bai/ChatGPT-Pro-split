@@ -9,25 +9,33 @@ import { createService } from '../lib/service.mjs'
 import { parseKeys } from '../lib/native.mjs'
 import { Ledger } from '../lib/ledger.mjs'
 
-const header = 'ID  NAME  STATE  GATEWAY KEY  LIMIT  MODELS  ACCOUNTS  ACCESS'
+// Go's text/tabwriter pads each column to two spaces past the longest cell
+// and counts Unicode code points, including those in names and masks.
+function table(rows) {
+  const cells = [['ID', 'NAME', 'STATE', 'GATEWAY KEY', 'LIMIT', 'MODELS', 'ACCOUNTS', 'ACCESS'], ...rows]
+  const widths = cells[0].map((_, i) => Math.max(...cells.map((r) => [...r[i]].length)) + 2)
+  return cells.map((r) => r.map((v, i) => i === 7 ? v : v + ' '.repeat(widths[i] - [...v].length)).join('')).join('\r\n')
+}
 const token = () => 'sk-magpie-key-' + randomBytes(24).toString('hex')
 const makeKey = (name) => ({ name, id: randomBytes(12).toString('hex'), token: token() })
-const row = (k, state = k.off ? 'disabled' : 'enabled', access = 'full') =>
-  k.id + '  ' + k.name + '  ' + state + '  sk-magpie-key-…' + k.token.slice(-6) +
-  '  -  all  all  ' + access
+const row = (k, state = k.off ? 'disabled' : 'enabled', access = 'full') => {
+  const mask = k.token.startsWith('sk-magpie-') ? 'sk-magpie-key-…' + k.token.slice(-6)
+    : k.token.length < 12 ? '…' : '…' + k.token.slice(-4)
+  return [k.id, k.name, state, mask, '-', k.noModels ? 'none' : 'all', 'all', access]
+}
 const payload = { model: 'gpt-test', input: 'hello' }
 
 test('parse the native masked list without mistaking names, expired keys or collisions for active IDs', () => {
   const a = makeKey('开发  工作站 enabled')
   const b = makeKey(a.name)
   const valid = row(a)
-  const keys = parseKeys([header, valid, row(b), row(makeKey('off'), 'disabled'),
+  const keys = parseKeys(table([valid, row(b), row(makeKey('off'), 'disabled'),
     row(makeKey('issued'), 'until 01-01 01:01'), row(makeKey('read'), 'enabled', 'read-only'),
-    row(makeKey('issuer'), 'enabled, issues keys'), row(makeKey('custom')).replace('sk-magpie-key-', ''),
-  ].join('\r\n'))
-  assert.deepEqual(keys, [a, b].map((k) => ({ id: k.id, name: k.name, suffix: k.token.slice(-6) })))
-  assert.throws(() => parseKeys('bad header\n' + valid), { code: 'key_list_unavailable' })
-  assert.deepEqual(parseKeys([header, valid, row({ ...b, token: a.token })].join('\n')), [])
+    row(makeKey('issuer'), 'enabled, issues keys'),
+  ]))
+  assert.deepEqual(keys, [a, b].map((k) => ({ id: k.id, name: k.name, suffix: k.token.slice(-6), custom: false })))
+  assert.throws(() => parseKeys('bad header\n' + valid.join('  ')), { code: 'key_list_unavailable' })
+  assert.deepEqual(parseKeys(table([valid, row({ ...b, token: a.token })])), [])
 })
 
 async function setup(t, { legacy = false } = {}) {
@@ -36,7 +44,7 @@ async function setup(t, { legacy = false } = {}) {
   const gateway = new Gateway(f.addr, 'private-parent-key')
   const proof = randomBytes(32).toString('hex')
   const [a, b, c] = f.native = [makeKey('Desk'), makeKey('Desk'), makeKey('Other')]
-  const listKeys = async () => parseKeys([header, ...f.native.map((k) => row(k))].join('\n'))
+  const listKeys = async () => parseKeys(table(f.native.map((k) => row(k))))
   const server = createService({ dir, gateway, clock: f.clock, listKeys, panelToken: proof })
   const url = 'http://' + await listen(server)
   t.after(() => close(server))
@@ -69,7 +77,7 @@ test('setup requires the bridge capability, never writes on discovery or an inva
   assert.equal(catalog.headers.get('access-control-allow-origin'), 'null')
   const { keys, accounts, previous } = await catalog.json()
   assert.deepEqual(previous, {})
-  assert.deepEqual(keys[0], { id: a.id, name: a.name })
+  assert.deepEqual(keys[0], { id: a.id, name: a.name, custom: false })
   assert.equal(accounts[0].pin, account.pin)
   assert.equal(f.refreshes.length, 0)
   assert.equal((await bind({ A: b.id })).status, 400)
@@ -80,6 +88,69 @@ test('setup requires the bridge capability, never writes on discovery or an inva
   assert.equal(f.calls.length, 0)
 })
 
+test('a custom gateway key can bind alongside a generated key and keeps usage on rotation', async (t) => {
+  const { f, a, b, panel, bind, call, dir } = await setup(t)
+  a.name = '本机  🐈 PC'
+  a.token = randomBytes(16).toString('hex') + '+Z/!'
+  const view = await (await panel('catalog')).json()
+  assert.deepEqual(view.keys[0], { id: a.id, name: a.name, custom: true })
+  assert.ok(!JSON.stringify(view).includes(a.token.slice(-4)))
+  assert.equal((await bind()).status, 200)
+  const old = a.token
+  f.add = 50
+  assert.equal((await call('unregistered' + a.token.slice(-4))).status, 401)
+  assert.equal((await call(a.token)).status, 200)
+  assert.equal(f.calls[0].headers.authorization, 'Bearer ' + a.token)
+  assert.equal(readFileSync(join(dir, 'ledger.sqlite')).includes(a.token), false)
+  a.token = randomBytes(128).toString('hex')
+  assert.equal((await call(old)).status, 401)
+  assert.equal((await call(a.token)).status, 429)
+  a.token = token()
+  assert.equal((await call(a.token)).status, 429)
+  assert.equal((await (await call(b.token, '/v1/quota', null)).json()).remaining, 50)
+  a.off = true
+  assert.equal((await call(a.token, '/v1/models', null)).status, 401)
+  assert.equal(f.calls.length, 1)
+})
+
+test('a short custom key is authenticated by Magpie and requires a unique name and mask', async (t) => {
+  const { f, a, b, c, panel, bind, call } = await setup(t)
+  a.token = randomBytes(4).toString('hex')
+  b.token = randomBytes(5).toString('hex')
+  const ids = async () => (await (await panel('catalog')).json()).keys.map((k) => k.id)
+  // Same name, and Magpie hides all characters of both keys.
+  assert.deepEqual(await ids(), [c.id])
+  assert.equal((await bind()).status, 400)
+  b.name = 'Laptop'
+  assert.deepEqual(await ids(), [a.id, b.id, c.id])
+  assert.equal((await bind()).status, 200)
+  assert.equal((await call(a.token, '/v1/models', null)).status, 200)
+  assert.equal((await call(b.token, '/v1/quota', null)).status, 200)
+  a.off = true
+  assert.equal((await call(a.token)).status, 401)
+  a.off = false
+  a.token = randomBytes(4).toString('hex') + 'X'
+  a.models = [account.models[1]]
+  assert.equal((await call(a.token)).status, 403)
+  c.token = randomBytes(5).toString('hex') + 'X'
+  c.name = a.name
+  assert.equal((await call(c.token)).status, 401)
+  assert.equal((await call(a.token)).status, 401)
+  assert.equal(f.calls.length, 0)
+})
+
+test('custom masks allow punctuation and reject ambiguous, disabled and non-model rows', () => {
+  const custom = (name) => ({ ...makeKey(name), token: randomBytes(10).toString('hex') + '!@~|' })
+  const a = custom('Office  enabled  …aBcD')
+  const b = custom('Laptop')
+  const rows = [row(a), row(b), row(custom('off'), 'disabled'), row(custom('read'), 'enabled', 'read-only'),
+    row(custom('issue'), 'enabled, issues keys'), row(custom('temp'), 'until 01-01 01:01'),
+    row({ ...custom('no models'), noModels: true }), row(custom('browser'), 'enabled', 'browser')]
+  assert.deepEqual(parseKeys(table(rows)).map((key) => key.id), [a.id, b.id])
+  assert.deepEqual(parseKeys(table([...rows, row(custom(a.name))])).map((key) => key.id), [b.id])
+  assert.deepEqual(parseKeys(table([...rows, row(custom(b.name), 'enabled, issues keys')])).map((key) => key.id), [a.id])
+  assert.throws(() => parseKeys(table(rows).replace('STATE  ', 'STATE| ')), { code: 'key_list_unavailable' })
+})
 
 test('model calls keep the native bearer, rotate without resetting, and block A while B works', async (t) => {
   const { f, a, b, c, call, bind, dir } = await setup(t)

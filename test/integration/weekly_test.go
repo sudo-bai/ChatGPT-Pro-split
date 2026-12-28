@@ -5,6 +5,8 @@ package gateway
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -89,16 +91,26 @@ func TestWeeklySplitPlugin(t *testing.T) {
 	root := os.Getenv("WEEKLY_TEST_DIR")
 	bun := os.Getenv("WEEKLY_TEST_BUN")
 	t.Setenv("MAGPIE_BUN", bun)
-	add := func(name string) string {
-		key, err := access.Update("add-key", access.Change{Name: name})
+	// Use only disposable values in the isolated Magpie test home.
+	var rawKey [16]byte
+	if _, err := rand.Read(rawKey[:]); err != nil {
+		t.Fatal(err)
+	}
+	add := func(name, value string) string {
+		key, err := access.Update("add-key", access.Change{Name: name, Secret: value})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return key
 	}
-	keys := struct{ A, B, C string }{add("Studio A"), add("Study B"), add("Other C")}
+	keys := struct{ A, B, C string }{
+		add("本机  A", hex.EncodeToString(rawKey[:])+"+Z/!"), add("Study B", ""), add("Other C", ""),
+	}
 	a, _ := access.Authenticate(keys.A)
 	b, _ := access.Authenticate(keys.B)
+	if _, err := access.Update("models-key", access.Change{Key: b.KeyID, Models: []string{"codex/*"}}); err != nil {
+		t.Fatal(err)
+	}
 	proof := strings.Repeat("b", 64)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -135,17 +147,23 @@ func TestWeeklySplitPlugin(t *testing.T) {
 		if res.StatusCode != 200 {
 			t.Fatalf("panel %s: %d %.200s", action, res.StatusCode, result)
 		}
-		if strings.Contains(string(result), "sk-magpie-") {
+		if strings.Contains(string(result), "sk-magpie-") || strings.Contains(string(result), keys.A) {
 			t.Fatal("credential exposed")
 		}
 		return result
 	}
 	var view struct {
-		Keys     []struct{ ID string }
+		Keys []struct {
+			ID     string
+			Custom bool
+		}
 		Accounts []struct{ Pin, User string }
 	}
 	if err := json.Unmarshal(panel("catalog", map[string]any{}), &view); err != nil || len(view.Keys) != 3 {
 		t.Fatalf("key catalog failed: %v %d", err, len(view.Keys))
+	}
+	if view.Keys[0].ID != a.KeyID || !view.Keys[0].Custom || view.Keys[1].Custom {
+		t.Fatal("wrong key type or ID")
 	}
 	pin := ""
 	for _, v := range view.Accounts {
@@ -160,7 +178,7 @@ func TestWeeklySplitPlugin(t *testing.T) {
 	if count.Load() != 0 {
 		t.Fatal("setup used model")
 	}
-	t.Log("native keys selected through the panel, first reading confirmed")
+	t.Log("custom A and model-restricted generated B selected through the panel")
 	call := func(key, path, body string, want int, has string) {
 		t.Helper()
 		method := "GET"
@@ -196,7 +214,7 @@ func TestWeeklySplitPlugin(t *testing.T) {
 	call(keys.A, "/v1/models", "", 200, "codex/gpt-5.5")
 	call(keys.A, "/v1/responses", body, 200, "pong")
 	oldKey := keys.A
-	keys.A, err = access.Update("rotate-key", access.Change{Key: a.KeyID})
+	keys.A, err = access.Update("rotate-key", access.Change{Key: a.KeyID, Secret: hex.EncodeToString(rawKey[:5])})
 	if err != nil {
 		t.Fatal(err)
 	}
