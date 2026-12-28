@@ -12,16 +12,16 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/usage"
 )
 
 func TestWeeklySplitPlugin(t *testing.T) {
@@ -77,20 +77,29 @@ func TestWeeklySplitPlugin(t *testing.T) {
 	if err := provider.Save(provider.Provider{ID: "codex", Models: []string{"gpt-5.5"}}); err != nil {
 		t.Fatal(err)
 	}
-	gw := httptest.NewServer(New().Handler())
+	s := settings.Load()
+	s.LAN = true
+	if err := settings.Save(s); err != nil {
+		t.Fatal(err)
+	}
+	gw := httptest.NewServer(lanGuard(New().Handler()))
 	defer gw.Close()
 	t.Setenv("MAGPIE_ADDR", strings.TrimPrefix(gw.URL, "http://"))
 	t.Setenv("MAGPIE_KEY", "")
 	root := os.Getenv("WEEKLY_TEST_DIR")
 	bun := os.Getenv("WEEKLY_TEST_BUN")
 	t.Setenv("MAGPIE_BUN", bun)
-	cmd := exec.Command(bun, filepath.Join(root, "cli.mjs"), "init", "--config-dir", settings.Dir(), "--account", "weekly@example.invalid", "--json")
-	var keys struct{ A, B string }
-	cmd.Stderr = os.Stderr
-	raw, err := cmd.Output()
-	if err != nil || json.Unmarshal(raw, &keys) != nil || keys.A == "" || keys.B == "" {
-		t.Fatalf("init failed: %v", err)
+	add := func(name string) string {
+		key, err := access.Update("add-key", access.Change{Name: name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return key
 	}
+	keys := struct{ A, B, C string }{add("Studio A"), add("Study B"), add("Other C")}
+	a, _ := access.Authenticate(keys.A)
+	b, _ := access.Authenticate(keys.B)
+	proof := strings.Repeat("b", 64)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -105,7 +114,7 @@ func TestWeeklySplitPlugin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := plugin.SetOptions(entry.Spec, map[string]any{"port": float64(port)}); err != nil {
+	if err := plugin.SetOptions(entry.Spec, map[string]any{"port": float64(port), "panelToken": proof}); err != nil {
 		t.Fatal(err)
 	}
 	ps, err := plugin.Plugins(ctx)
@@ -113,6 +122,45 @@ func TestWeeklySplitPlugin(t *testing.T) {
 		t.Fatalf("host failed: %+v %v", ps, err)
 	}
 	t.Log("host loaded plugin")
+	panel := func(action string, args map[string]any) []byte {
+		t.Helper()
+		args["proof"], args["action"] = proof, action
+		raw, _ := json.Marshal(args)
+		res, err := http.Post(fmt.Sprintf("http://127.0.0.1:%d/panel", port), "text/plain", strings.NewReader(string(raw)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		result, _ := io.ReadAll(res.Body)
+		if res.StatusCode != 200 {
+			t.Fatalf("panel %s: %d %.200s", action, res.StatusCode, result)
+		}
+		if strings.Contains(string(result), "sk-magpie-") {
+			t.Fatal("credential exposed")
+		}
+		return result
+	}
+	var view struct {
+		Keys     []struct{ ID string }
+		Accounts []struct{ Pin, User string }
+	}
+	if err := json.Unmarshal(panel("catalog", map[string]any{}), &view); err != nil || len(view.Keys) != 3 {
+		t.Fatalf("key catalog failed: %v %d", err, len(view.Keys))
+	}
+	pin := ""
+	for _, v := range view.Accounts {
+		if v.User == "weekly@example.invalid" {
+			pin = v.Pin
+		}
+	}
+	if pin == "" {
+		t.Fatal("no selectable account")
+	}
+	panel("bind", map[string]any{"pin": pin, "A": a.KeyID, "B": b.KeyID, "previous": map[string]any{}})
+	if count.Load() != 0 {
+		t.Fatal("setup used model")
+	}
+	t.Log("native keys selected through the panel, first reading confirmed")
 	call := func(key, path, body string, want int, has string) {
 		t.Helper()
 		method := "GET"
@@ -137,19 +185,33 @@ func TestWeeklySplitPlugin(t *testing.T) {
 		if want == 429 && r.Header.Get("Retry-After") == "" {
 			t.Fatal("missing reset delay")
 		}
-		if strings.Contains(string(b), "weekly@example.invalid") || strings.Contains(string(b), "me@example.com") || strings.Contains(string(b), "sk-ws-") {
+		if strings.Contains(string(b), "weekly@example.invalid") || strings.Contains(string(b), "me@example.com") || strings.Contains(string(b), "sk-ws-") || strings.Contains(string(b), "sk-magpie-") {
 			t.Fatal("response exposed a key or account")
 		}
 		t.Logf("%s %d, vendor turns %d", path, want, count.Load())
 	}
 	const body = `{"model":"codex/gpt-5.5","input":"ping","stream":true}`
+	call(keys.C, "/v1/responses", body, 401, "invalid_api_key")
 	call(keys.A, "/v1/quota", "", 200, `"remaining":50`)
 	call(keys.A, "/v1/models", "", 200, "codex/gpt-5.5")
 	call(keys.A, "/v1/responses", body, 200, "pong")
+	oldKey := keys.A
+	keys.A, err = access.Update("rotate-key", access.Change{Key: a.KeyID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	call(oldKey, "/v1/responses", body, 401, "invalid_api_key")
 	call(keys.A, "/v1/responses/compact", fmt.Sprintf(compactAsked, "codex/gpt-5.5"), 200, "response.compaction")
 	call(keys.A, "/v1/responses", body, 429, "weekly_quota_exhausted")
 	if count.Load() != 2 {
 		t.Fatal("exhausted A reached the vendor")
+	}
+	if _, err = access.Update("off-key", access.Change{Key: b.KeyID}); err != nil {
+		t.Fatal(err)
+	}
+	call(keys.B, "/v1/responses", body, 401, "invalid_api_key")
+	if _, err = access.Update("on-key", access.Change{Key: b.KeyID}); err != nil {
+		t.Fatal(err)
 	}
 	call(keys.B, "/v1/quota", "", 200, `"remaining":50`)
 	call(keys.B, "/v1/chat/completions", `{"model":"gpt-5.5","messages":[{"role":"user","content":"ping"}]}`, 200, "pong")
@@ -158,4 +220,14 @@ func TestWeeklySplitPlugin(t *testing.T) {
 		t.Fatal("unexpected extra turn")
 	}
 	call(keys.B, "/v1/quota", "", 200, `"remaining":0`)
+	turns := map[string]int{}
+	for _, record := range usage.Load(time.Time{}) {
+		if record.Provider == "codex" && record.Status == 200 {
+			turns[record.CallerKeyID]++
+		}
+	}
+	if turns[a.KeyID] != 2 || turns[b.KeyID] != 1 {
+		t.Fatalf("native usage: A=%d B=%d", turns[a.KeyID], turns[b.KeyID])
+	}
+	t.Log("native usage attribution A=2 B=1")
 }

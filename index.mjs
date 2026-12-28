@@ -15,7 +15,7 @@ export async function WeeklySplit(input, options = {}) {
     throw new Error('Set a different local service port for weekly-split.')
   }
   for (let attempt = 0;; attempt++) {
-    const server = createService({ dir, gateway })
+    const server = createService({ dir, gateway, panelToken: options?.panelToken })
     try {
       server.listen(port, '127.0.0.1')
       await once(server, 'listening')

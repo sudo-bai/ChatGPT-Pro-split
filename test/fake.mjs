@@ -3,6 +3,8 @@ import { once } from 'node:events'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { DatabaseSync } from 'node:sqlite'
+import { createHash, randomBytes } from 'node:crypto'
 import { Ledger } from '../lib/ledger.mjs'
 
 export const week = 604800000
@@ -31,9 +33,30 @@ export async function close(server) {
   await done
 }
 
+// Build an old-format fixture without retaining a v1 initialization
+// command in the shipped plugin.
+export function legacyLedger(dir, selector) {
+  Ledger.init(dir, selector)
+  const db = new DatabaseSync(join(dir, 'ledger.sqlite'))
+  const keys = {}
+  try {
+    db.exec(`DROP TABLE bindings;
+      CREATE TABLE keys(slot TEXT PRIMARY KEY CHECK(slot IN ('A','B')), digest TEXT UNIQUE) STRICT;
+      PRAGMA user_version=1;`)
+    for (const slot of ['A', 'B']) {
+      keys[slot] = 'sk-ws-' + randomBytes(32).toString('base64url')
+      const digest = createHash('sha256').update(keys[slot]).digest('hex')
+      db.prepare('INSERT INTO keys VALUES (?,?)').run(slot, digest)
+    }
+  } finally {
+    db.close()
+  }
+  return keys
+}
+
 export async function fake(t) {
   const dir = mkdtempSync(join(tmpdir(), 'mp-weekly-'))
-  const keys = Ledger.init(dir)
+  const keys = legacyLedger(dir)
   const env = {
     keys,
     dir,
@@ -66,7 +89,14 @@ export async function fake(t) {
       res.setHeader('content-type', 'application/json')
       res.end(JSON.stringify(obj))
     }
-    if (headers.authorization !== 'Bearer private-parent-key') {
+    const caller = env.native?.find((k) => headers.authorization === 'Bearer ' + k.token && !k.off)
+    if (caller && url === '/v1/magpie/me' && method === 'GET') {
+      return json({
+        name: caller.name, readOnly: !!caller.readOnly,
+        models: (caller.models || account.models).map((id) => ({ id })),
+      })
+    }
+    if (caller ? url.startsWith('/v1/magpie/') : headers.authorization !== 'Bearer private-parent-key') {
       res.statusCode = 401
       return json({ error: 'parent auth failure' })
     }

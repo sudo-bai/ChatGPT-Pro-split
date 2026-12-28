@@ -98,8 +98,13 @@ test('Magpie page entry boots through the official bridge for web and desktop', 
     ]
   ) {
     let to = ''
+    let saved
     const context = {
-      magpie: { ready: Promise.resolve(), service, options: { get: () => Promise.resolve({ port }) } },
+      crypto: globalThis.crypto,
+      magpie: { ready: Promise.resolve(), service, options: {
+        get: () => Promise.resolve({ port, keep: true }),
+        set: (opts) => { saved = opts },
+      } },
       location: {
         replace: (path) => {
           to = path
@@ -107,7 +112,9 @@ test('Magpie page entry boots through the official bridge for web and desktop', 
       },
     }
     await vm.runInNewContext(boot, context)
-    assert.equal(to, target)
+    assert.equal(saved.keep, true)
+    assert.match(saved.panelToken, /^[a-f0-9]{64}$/)
+    assert.equal(to, target + '#' + saved.panelToken)
   }
 })
 

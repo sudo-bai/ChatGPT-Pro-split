@@ -374,3 +374,38 @@ pre {
     padding-right: 0;
   }
 }
+[hidden] { display: none !important; }
+details {
+  margin-bottom: 18px;
+  padding: 17px 22px;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 16px;
+}
+summary { cursor: pointer; font-size: 16px; font-weight: 600; }
+#form { display: grid; gap: 16px; margin-top: 14px; grid-template-columns: minmax(0,1fr); }
+.pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
+label { display: block; font-weight: 550; min-width: 0; }
+select {
+  display: block;
+  margin-top: 7px;
+  width: 100%;
+  padding: 10px;
+  background: var(--bg);
+  color: var(--ink);
+  border-radius: 9px;
+  border: 1px solid var(--rule);
+  font: inherit;
+  font-weight: 400;
+  text-overflow: ellipsis;
+}
+#hint, #legacy { padding: 10px 14px; background: var(--notice); color: var(--warn); border-radius: 9px; }
+.actions { display: flex; gap: 9px; flex-wrap: wrap; }
+#save { background: var(--a); color: var(--surface); font-weight: 600; border-color: transparent; }
+button:disabled { opacity: .56; cursor: default; }
+.keyname { font-size: 13px; overflow-wrap: anywhere; }
+footer code { overflow-wrap: anywhere; }
+@media (max-width:560px) {
+  .pair { grid-template-columns: minmax(0,1fr); }
+  details { padding: 15px; }
+}

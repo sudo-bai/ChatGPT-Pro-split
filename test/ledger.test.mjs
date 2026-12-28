@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { legacyLedger } from './fake.mjs'
 import { Ledger } from '../lib/ledger.mjs'
 
 function folder(t) {
@@ -10,10 +11,10 @@ function folder(t) {
   t.after(() => rmSync(root, { force: true, recursive: true }))
   return join(root, 'weekly-split')
 }
-test('init emits two distinct random keys once, storing only digests', (t) => {
+test('legacy digests remain usable and replaceable until migration', (t) => {
   const dir = folder(t)
   assert.throws(() => new Ledger(dir), { code: 'not_initialized' })
-  const keys = Ledger.init(dir, 'codex/one')
+  const keys = legacyLedger(dir, 'codex/one')
   assert.match(keys.A, /^sk-ws-[A-Za-z0-9_-]{43}$/)
   assert.notEqual(keys.A, keys.B)
   assert.throws(() => Ledger.init(dir, 'codex/new'), { code: 'already_initialized' })
@@ -45,7 +46,7 @@ const account = { user: 'u@sample.invalid', pin: 'codex/u' }
 const sample = (n, time) => ({ readAt: time, used: n * 1_000_000, reset: 604800000 })
 test('pending ownership and independent stops survive process restart and key rotation', async (t) => {
   const dir = folder(t)
-  const keys = Ledger.init(dir)
+  const keys = legacyLedger(dir)
   let d = new Ledger(dir)
   await d.exclusive(() => {
     d.sync(account, sample(0, 1))
@@ -102,7 +103,7 @@ test('concurrent hosts cannot both acquire the upstream, even with independent c
 
 test('mixed tick attribution is persisted and labeled in the event log', async (t) => {
   const dir = folder(t)
-  const keys = Ledger.init(dir)
+  const keys = legacyLedger(dir)
   let d = new Ledger(dir)
   await d.exclusive(() => {
     d.sync(account, sample(0, 1))
@@ -132,7 +133,7 @@ test('mixed tick attribution is persisted and labeled in the event log', async (
 test('a malformed or inconsistent signed-in ledger cannot grant quota', async (t) => {
   const { DatabaseSync } = await import('node:sqlite')
   const dir = folder(t)
-  const keys = Ledger.init(dir)
+  const keys = legacyLedger(dir)
   const d = new Ledger(dir)
   const db = new DatabaseSync(join(dir, 'ledger.sqlite'))
   try {
