@@ -13,6 +13,12 @@ test('the GitHub plugin manifest identifies a page and ships both entries and it
   const pkg = JSON.parse(readFileSync(new URL('package.json', root)))
   assert.ok(pkg.keywords.includes('magpie-page'))
   const { name, page, icon, summary, options } = pkg.magpie
+  assert.equal(pkg.name, 'chatgpt-pro-split')
+  assert.equal(pkg.description, 'chatgpt订阅额度切分')
+  assert.equal(summary.zh, pkg.description)
+  assert.equal(name, 'ChatGPT pro split')
+  assert.equal(page.title, name)
+  for (const title of Object.values(page.titles || {})) assert.equal(title, name)
   assert.ok(name && Buffer.byteLength(name) <= 80)
   for (const lang of ['zh', 'zh-TW', 'en']) {
     assert.ok(summary[lang] && Buffer.byteLength(summary[lang]) <= 300)
@@ -81,6 +87,7 @@ test('Magpie page entry boots through the official bridge for web and desktop', 
   const manifest = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url)))
   const file = new URL('../' + manifest.magpie.page.file, import.meta.url)
   const html = fs.readFileSync(file, 'utf8')
+  assert.ok(html.includes('<title>' + manifest.magpie.name + '</title>'))
   assert.match(html, /src="_magpie\/bridge.js"/)
   const boot = fs.readFileSync(new URL('boot.js', file), 'utf8')
   for (

@@ -7,7 +7,7 @@ import { Ledger } from './lib/ledger.mjs'
 import { Coordinator } from './lib/coord.mjs'
 import { quotaView, UNIT } from './lib/meter.mjs'
 
-const help = `订阅周额度切分 · 本机管理
+const help = `ChatGPT pro split · 本机管理
   node cli.mjs accounts                 列出本机 Magpie 中的 Codex 账号
   node cli.mjs init [--account EMAIL]   首次生成 A 和 B，只显示一次。也可填 codex/<ID>
   node cli.mjs select EMAIL             首次绑定前改选账号，也可填 codex/<ID>

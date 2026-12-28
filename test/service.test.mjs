@@ -228,6 +228,7 @@ test('the local read-only panel shows split limits, no identity or credentials, 
     assert.equal(r.headers.get('cache-control'), 'no-store')
     assert.match(r.headers.get('content-security-policy'), /default-src 'none'/)
     const html = await r.text()
+    assert.match(html, /<h1>ChatGPT pro split<\/h1>/)
     for (const secret of [email, f.keys.A, f.keys.B, account.pin, 'private-parent-key']) {
       assert.equal(html.includes(secret), false)
     }

@@ -79,6 +79,7 @@ h2 {
 }
 button {
   font: inherit;
+  flex-shrink: 0;
   font-size: 13px;
   padding: 7px 12px;
   color: var(--ink);
@@ -357,6 +358,13 @@ pre {
   }
 }
 @media (max-width:374px) {
+  h1 {
+    font-size: 17px;
+    letter-spacing: 0;
+  }
+  header > div {
+    gap: 7px;
+  }
   .log th:last-child,
   .log td:last-child {
     display: none;

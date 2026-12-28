@@ -1,6 +1,8 @@
-# Magpie Weekly Split · 订阅周额度切分
+# ChatGPT pro split
 
-[在 Magpie 中打开](https://usemagpie.ai/p/github/sudo-bai/magpie-weekly-split) · [下载发布包](https://github.com/sudo-bai/magpie-weekly-split/releases/latest) · [查看窄屏面板](docs/panel-mobile.png) · [反馈问题](https://github.com/sudo-bai/magpie-weekly-split/issues)
+chatgpt订阅额度切分
+
+[在 Magpie 中打开](https://usemagpie.ai/p/github/sudo-bai/ChatGPT-pro-split) · [下载发布包](https://github.com/sudo-bai/ChatGPT-pro-split/releases/latest) · [查看窄屏面板](docs/panel-mobile.png) · [反馈问题](https://github.com/sudo-bai/ChatGPT-pro-split/issues)
 
 把同一账号的周额度分给自己的两个本地客户端。新一周从零用量开始时，Key A、Key B 各有整周的 **50%**。每笔请求结算后，达到上限的 Key 再发模型请求会得到 **HTTP 429**。另一把 Key 在自己和账号都还有余额时继续使用。两把 Key 不互借余额，也没有本地五小时滚动窗口。为分清每笔消耗，请求串行进行，连续短请求通常需要等待约 30 秒。
 
@@ -14,32 +16,34 @@
 
 ### 1. 安装插件
 
+**从旧版本升级**　v1.0.2 更改了插件名称和仓库地址。先等待请求结算，在 Magpie 的已安装插件页移除旧条目，然后用新地址安装。保留原来的 `weekly-split/` 账本目录，沿用原有的 A、B 两把 Key，跳过 `init`，在新插件目录运行 `node cli.mjs status` 核对用量。
+
 先在 Magpie 中启用自己的 Codex 账号，确认额度页能显示本周用量及重置时间。插件使用现有登录和模型列表，无需另行登录或向插件提供 OpenAI 密码。**以下两种安装方式任选其一**，不要重复安装。
 
-**从 GitHub 安装**　点击[插件详情](https://usemagpie.ai/p/github/sudo-bai/magpie-weekly-split)后选择安装，或用 CLI 运行下面的命令。默认安装仓库当前版本。
+**从 GitHub 安装**　点击[插件详情](https://usemagpie.ai/p/github/sudo-bai/ChatGPT-pro-split)后选择安装，或用 CLI 运行下面的命令。默认安装仓库当前版本。
 
 ```bash
-magpie plugin add github:sudo-bai/magpie-weekly-split
+magpie plugin add github:sudo-bai/ChatGPT-pro-split
 magpie plugin list
 ```
 
-安装完成后进入插件目录。以下命令适用于默认布局和绝对路径的 `XDG_CONFIG_HOME`。如果用便携版，请进入其配置目录下的 `plugins/node_modules/magpie-weekly-split`，并按下方“路径与端口”指定账本位置。
+安装完成后进入插件目录。以下命令适用于默认布局和绝对路径的 `XDG_CONFIG_HOME`。如果用便携版，请进入其配置目录下的 `plugins/node_modules/chatgpt-pro-split`，并按下方“路径与端口”指定账本位置。
 
 ```bash
-cd "${XDG_CONFIG_HOME:-$HOME/.config}/magpie/plugins/node_modules/magpie-weekly-split"
+cd "${XDG_CONFIG_HOME:-$HOME/.config}/magpie/plugins/node_modules/chatgpt-pro-split"
 ```
 
-**从本地目录安装**　从 [Releases](https://github.com/sudo-bai/magpie-weekly-split/releases) 下载 `magpie-weekly-split-1.0.1.zip` 及 `SHA256SUMS`。在下载目录运行以下命令。Magpie 会登记这个目录，安装完成后请保留其路径。
+**从本地目录安装**　从 [Releases](https://github.com/sudo-bai/ChatGPT-pro-split/releases) 下载 `chatgpt-pro-split-1.0.2.zip` 及 `SHA256SUMS`。在下载目录运行以下命令。Magpie 会登记这个目录，安装完成后请保留其路径。
 
 ```bash
 sha256sum --check SHA256SUMS &&
-  unzip magpie-weekly-split-1.0.1.zip &&
-  cd magpie-weekly-split &&
+  unzip chatgpt-pro-split-1.0.2.zip &&
+  cd chatgpt-pro-split &&
   magpie plugin add "$PWD" &&
   magpie plugin list
 ```
 
-列表应显示插件已启用和 `Weekly split` 页面。如果 Magpie 尚未运行，在另一个终端运行 `magpie serve` 并保持运行。已运行桌面端或 `magpie web` 时，使用现有实例即可。首次安装后服务未出现，可在没有进行中请求时重启 Magpie。
+列表应显示插件已启用和 `ChatGPT pro split` 页面。如果 Magpie 尚未运行，在另一个终端运行 `magpie serve` 并保持运行。已运行桌面端或 `magpie web` 时，使用现有实例即可。首次安装后服务未出现，可在没有进行中请求时重启 Magpie。
 
 ### 2. 选择账号并生成本地 Key
 
@@ -74,7 +78,7 @@ unset account
 | Base URL | `http://127.0.0.1:3489/v1` |
 | API Key | 初始化时显示的 A 或 B，前缀为 `sk-ws-` |
 | 模型 | 选择 `GET /v1/models` 返回的一个 `codex/…` ID |
-| 只读面板 | [浏览器打开账本](http://127.0.0.1:3489/) 或 Magpie 侧栏里的“订阅周额度切分” |
+| 只读面板 | [浏览器打开账本](http://127.0.0.1:3489/) 或 Magpie 侧栏里的“ChatGPT pro split” |
 
 **以侧栏面板底部显示的实际地址为准。** 默认端口为 `3489`。当两个插件默认端口相同时，Magpie 可能自动调配空闲端口。默认的 `3425` 是 Magpie 原网关。这个插件只处理经过新入口的请求。ChatGPT 官方网页、其他设备、Magpie 原入口、其他插件和自动预热仍可能消耗同一份周额度。不要向不受信任的客户端提供原网关或其凭据。
 
@@ -172,10 +176,10 @@ unset -f weekly_split_request
 - 插件服务只监听 `127.0.0.1`。同机能访问此端口的程序可查看汇总面板，已有 Magpie Web 管理权限的用户也能通过侧栏查看。面板不显示账号、原始 Key 或聊天内容。不要直接暴露此服务和原始网关到公网。
 - 上游使用本机 HTTP，默认 `MAGPIE_ADDR=127.0.0.1:3425`，只写主机和端口。宿主由 Magpie 传入地址和本机凭据。若管理 CLI 需要认证，它优先读取 `MAGPIE_LOCAL_KEY`，然后读取 `MAGPIE_KEY`。这是原网关的配置，不能填入 A 或 B。自定义上游地址时，确保 CLI 与宿主连接同一个实例。
 
-若 3489 已被占用，可等正在处理的请求完成后运行下列命令，随后同步修改客户端的 Base URL 和面板地址。插件端口不能与原网关端口相同。下文的插件管理命令以 GitHub 安装为例，本地目录安装时请在插件目录中将 `github:sudo-bai/magpie-weekly-split` 替换为 `"$PWD"`。
+若 3489 已被占用，可等正在处理的请求完成后运行下列命令，随后同步修改客户端的 Base URL 和面板地址。插件端口不能与原网关端口相同。下文的插件管理命令以 GitHub 安装为例，本地目录安装时请在插件目录中将 `github:sudo-bai/ChatGPT-pro-split` 替换为 `"$PWD"`。
 
 ```bash
-magpie plugin options github:sudo-bai/magpie-weekly-split '{"port":33489}'
+magpie plugin options github:sudo-bai/ChatGPT-pro-split '{"port":33489}'
 ```
 
 ### 错误排查
@@ -200,9 +204,9 @@ magpie plugin options github:sudo-bai/magpie-weekly-split '{"port":33489}'
 先停止发新请求，运行 `node cli.mjs sync` 确认没有待结算记录。下列命令分别用于停用、重新启用和移除插件，按需要单独执行。本地目录安装时在插件目录中将插件标识换为 `"$PWD"`。
 
 ```bash
-magpie plugin off github:sudo-bai/magpie-weekly-split
-magpie plugin on github:sudo-bai/magpie-weekly-split
-magpie plugin rm github:sudo-bai/magpie-weekly-split
+magpie plugin off github:sudo-bai/ChatGPT-pro-split
+magpie plugin on github:sudo-bai/ChatGPT-pro-split
+magpie plugin rm github:sudo-bai/ChatGPT-pro-split
 ```
 
 更新或备份前，确认 Magpie 宿主与 CLI 都已停止访问账本。将整个 `weekly-split` 配置子目录复制到私有备份位置。GitHub 安装可在 Magpie 的已安装插件页检查更新。本地目录安装请先停用，在原路径放置完整的新插件目录，再启用并运行 `status` 和 `sync`。直接改动已加载的本地插件文件会触发宿主重载，可能打断在途请求。移除插件会保留账本。旧备份可能缺少新用量，并使备份时有效的旧 Key 重新生效，恢复后应先核对记录、轮换 Key，再恢复调用。
