@@ -80,6 +80,7 @@ test('setup requires the bridge capability, never writes on discovery or an inva
   assert.equal(f.calls.length, 0)
 })
 
+
 test('model calls keep the native bearer, rotate without resetting, and block A while B works', async (t) => {
   const { f, a, b, c, call, bind, dir } = await setup(t)
   f.used = 20
@@ -116,6 +117,49 @@ test('model calls keep the native bearer, rotate without resetting, and block A 
   f.reset += week
   f.used = 0
   assert.equal((await call(a.token)).status, 200)
+  assert.equal((await call(b.token)).status, 200)
+})
+
+test('binding requires a confirmed Pro plan and rejects missing plan before creating a ledger', async (t) => {
+  const { f, dir, bind, panel } = await setup(t)
+  f.accounts[0].plan = 'plus'
+  assert.equal((await bind()).status, 403)
+  assert.equal(existsSync(dir), false)
+  assert.equal(f.refreshes.length, 0)
+  f.accounts[0].plan = 'pro'
+  f.plan = 'plus'
+  assert.equal((await bind()).status, 403)
+  assert.equal(existsSync(dir), false)
+  const response = await panel('catalog')
+  assert.equal((await response.json()).accounts[0].plan, 'pro')
+  f.now += 31000
+  f.plan = undefined
+  assert.equal((await (await bind()).json()).error.code, 'plan_unavailable')
+  assert.equal(existsSync(dir), false)
+  f.now += 31000
+  f.accounts[0].plan = undefined
+  f.plan = 'pro'
+  assert.equal((await bind()).status, 200)
+  assert.equal(f.calls.length, 0)
+})
+
+test('pause rejects both bound keys and resume checks Pro before preserving the ledger', async (t) => {
+  const { f, a, b, bind, panel, call, dir } = await setup(t)
+  assert.equal((await bind()).status, 200)
+  let result = await panel('toggle', { enabled: false })
+  assert.equal(result.status, 200)
+  assert.equal((await result.json()).enabled, false)
+  assert.equal((await call(a.token)).status, 403)
+  assert.equal((await call(b.token, '/v1/quota', null)).status, 403)
+  assert.equal(existsSync(join(dir, 'ledger.sqlite')), true)
+  f.plan = 'plus'
+  result = await panel('toggle', { enabled: true })
+  assert.equal(result.status, 403)
+  assert.equal((await (await panel('catalog')).json()).enabled, false)
+  f.plan = 'pro'
+  f.now += 31000
+  result = await panel('toggle', { enabled: true })
+  assert.equal(result.status, 200)
   assert.equal((await call(b.token)).status, 200)
 })
 
@@ -164,4 +208,70 @@ test('migration is explicit, atomic and preserves spent quota, even after a late
     ledger.close()
   }
   assert.equal(f.calls.length, 1)
+})
+
+test('a downgrade on either Magpie surface blocks further dispatch without touching the native keys', async (t) => {
+  const { f, a, b, bind, call, panel } = await setup(t)
+  assert.equal((await bind()).status, 200)
+  f.accounts[0].plan = 'free'
+  assert.equal((await (await call(a.token)).json()).error.code, 'pro_required')
+  assert.equal(f.refreshes.length, 1)
+  f.accounts[0].plan = 'pro'
+  f.plan = 'business'
+  f.now += 31000
+  assert.equal((await call(b.token, '/v1/models', null)).status, 403)
+  assert.equal((await call(a.token)).status, 403)
+  f.plan = undefined
+  f.now += 31000
+  assert.equal((await (await call(b.token)).json()).error.code, 'plan_unavailable')
+  assert.equal((await panel('refresh')).status, 503)
+  assert.equal(f.calls.length, 0)
+})
+
+test('pausing during a stream keeps its charge, refuses waiting work and survives rebinding', async (t) => {
+  const { f, a, b, c, panel, bind, call, pair, dir } = await setup(t)
+  assert.equal((await bind()).status, 200)
+  let finish
+  f.respond = (_, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' })
+    res.write('data: first\n\n')
+    finish = () => res.end('data: [DONE]\n\n')
+  }
+  const stream = await call(a.token, '/v1/responses', { ...payload, stream: true })
+  const waiting = call(b.token)
+  try {
+    assert.equal((await panel('toggle', { enabled: false })).status, 200)
+  } finally {
+    finish()
+  }
+  assert.match(await stream.text(), /DONE/)
+  assert.equal((await (await waiting).json()).error.code, 'split_disabled')
+  assert.equal((await panel('refresh')).status, 200)
+  assert.equal((await bind({ previous: pair, A: c.id })).status, 200)
+  const reopened = new Ledger(dir)
+  try {
+    assert.equal(reopened.splitEnabled, false)
+    assert.equal(reopened.snapshot().week.A, 10_000_000)
+  } finally {
+    reopened.close()
+  }
+  const before = f.requests.length
+  assert.equal((await call(c.token)).status, 403)
+  assert.equal(f.requests.length, before)
+  assert.equal((await panel('toggle', { enabled: true })).status, 200)
+  assert.equal((await (await call(c.token, '/v1/quota', null)).json()).remaining, 40)
+  assert.equal(f.calls.length, 1)
+})
+
+test('invalid toggle commands and cached readings cannot reopen a paused ledger', async (t) => {
+  const { f, a, bind, panel, call } = await setup(t)
+  assert.equal((await panel('toggle', { enabled: true })).status, 409)
+  assert.equal((await bind()).status, 200)
+  assert.equal((await panel('toggle', { enabled: false })).status, 200)
+  assert.equal((await panel('toggle', { enabled: true, proof: '' })).status, 403)
+  assert.equal((await panel('toggle', { enabled: 'true' })).status, 400)
+  f.stale = true
+  assert.equal((await (await panel('toggle', { enabled: true })).json()).error.code, 'stale_quota')
+  assert.equal((await call(a.token)).status, 403)
+  assert.equal(f.calls.length, 0)
 })

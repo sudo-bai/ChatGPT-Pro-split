@@ -235,6 +235,7 @@ test('the local read-only panel shows split limits, no identity or credentials, 
     return html
   }
   assert.doesNotMatch(await get(), /node cli.mjs/)
+  assert.match(await get(), /额度切分/)
   assert.equal(f.requests.length, 0)
   await send('A', '/v1/quota')
   const initial = await get()

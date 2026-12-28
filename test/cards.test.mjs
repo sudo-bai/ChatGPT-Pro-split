@@ -20,13 +20,14 @@ const card = {
   provider: 'codex',
   kind: 'subscription',
   user: email,
+  plan: 'pro',
   readAt: stamp(now),
   windows: [w],
   routing: [{ span: week * 1e6 }],
 }
 const parse = (overrides = {}) => parseCard([{ ...card, ...overrides }], email, now)
 test('Magpie single primary week, without a secondary window, is enough', () => {
-  assert.deepEqual(parse(), { used: 19_450_000, reset: now + week, readAt: now })
+  assert.deepEqual(parse(), { plan: 'pro', used: 19_450_000, reset: now + week, readAt: now })
   assert.deepEqual(parse({ windows: [{ ...w, credits: true }] }), parse())
   assert.deepEqual(
     parse({
@@ -94,6 +95,13 @@ test('never assumes zero from absent, old, failed, expired or ambiguous readings
 test('only an account-wide weekly window counts, even alongside an image pool', () => {
   assert.deepEqual(parse({ windows: [w, { ...w, lane: 'image' }] }), parse())
   assert.deepEqual(parse({ windows: [{ ...w, resetsAt: undefined, resetSecs: 604800 }] }), parse())
+})
+
+test('only a confirmed Pro plan can bind, unknown and other tiers fail closed', () => {
+  assert.deepEqual(parse({ plan: 'PRO' }), parse())
+  assert.throws(() => parse({ plan: 'plus' }), { code: 'pro_required', status: 403 })
+  assert.throws(() => parse({ plan: '' }), { code: 'plan_unavailable' })
+  assert.throws(() => parse({ plan: undefined }), { code: 'plan_unavailable' })
 })
 
 test('headless Magpie has a fresh dated snapshot even immediately after a successful refresh', () => {

@@ -16,6 +16,7 @@ export const account = {
   id: 'pinned-id',
   pin: 'codex/pinned-id',
   on: true,
+  plan: 'pro',
   models: ['codex/gpt-test', 'codex/gpt-test-mini'],
 }
 
@@ -65,7 +66,8 @@ export async function fake(t) {
     refreshes: [],
     calls: [],
     requests: [],
-    accounts: [account],
+    accounts: [{ ...account }],
+    plan: 'pro',
     stale: false,
     fail: false,
     add: 10,
@@ -119,6 +121,7 @@ export async function fake(t) {
           provider: 'codex',
           kind: 'subscription',
           user: email,
+          plan: env.plan,
           readAt: new Date(env.now).toISOString(),
           windows: [{
             name: '7 days',

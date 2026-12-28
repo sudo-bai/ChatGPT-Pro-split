@@ -401,6 +401,23 @@ select {
 }
 #hint, #legacy { padding: 10px 14px; background: var(--notice); color: var(--warn); border-radius: 9px; }
 .actions { display: flex; gap: 9px; flex-wrap: wrap; }
+.split-control {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 15px 20px;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 16px;
+}
+#mode { font-size: 13px; font-weight: 500; color: var(--muted); margin-left: 6px; }
+#switchNote { margin-top: 4px; }
+#toggle { width: 46px; height: 26px; padding: 3px; border-radius: 20px; background: var(--color); border: 0; }
+#toggle::after { content: ''; width: 20px; height: 20px; border-radius: 50%; background: white; }
+#toggle[aria-checked="true"] { background: var(--a); }
+#toggle[aria-checked="true"]::after { margin-left: auto; }
 #save { background: var(--a); color: var(--surface); font-weight: 600; border-color: transparent; }
 button:disabled { opacity: .56; cursor: default; }
 .keyname { font-size: 13px; overflow-wrap: anywhere; }
