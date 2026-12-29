@@ -3,6 +3,11 @@ import { once } from 'node:events'
 import { setTimeout as wait } from 'node:timers/promises'
 import { Gateway } from './lib/gateway.mjs'
 import { createService } from './lib/service.mjs'
+import { splitProvider, activateProviders } from './lib/provider.mjs'
+import { initialize } from './lib/runtime.mjs'
+
+export const SplitA = (input) => splitProvider(input, 'A')
+export const SplitB = (input) => splitProvider(input, 'B')
 
 // Magpie gives short-lived CLI hosts a separate ephemeral port. They
 // share the same on-disk meter and cannot own a second upstream turn.
@@ -15,7 +20,8 @@ export async function WeeklySplit(input, options = {}) {
     throw new Error('Set a different local service port for weekly-split.')
   }
   for (let attempt = 0;; attempt++) {
-    const server = createService({ dir, gateway, panelToken: options?.panelToken })
+    const server = createService({ dir, gateway, panelToken: options?.panelToken,
+      initialize, activate: (account) => activateProviders(input, account) })
     try {
       server.listen(port, '127.0.0.1')
       await once(server, 'listening')

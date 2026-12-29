@@ -189,3 +189,18 @@ test('SQLite files stay private and a redirected lock is rejected before opening
   assert.throws(() => new Ledger(dir), { code: 'unsafe_path' })
   assert.equal(existsSync(outside), false)
 })
+
+test('incomplete direct setup remains blocked after restart until both keys are configured', async (t) => {
+  const dir = folder(t)
+  Ledger.init(dir, account.pin)
+  let ledger = new Ledger(dir)
+  const pair = { A: 'a'.repeat(24), B: 'b'.repeat(24) }
+  await ledger.exclusive(() => ledger.sync(account, sample(0, 1), { ...pair, previous: {}, direct: true }))
+  ledger.close()
+  ledger = new Ledger(dir)
+  try {
+    assert.throws(() => ledger.authenticate({ id: pair.A }), { code: 'direct_incomplete' })
+    assert.throws(() => ledger.authenticate({ id: pair.B }), { code: 'direct_incomplete' })
+    assert.equal(ledger.snapshot().direct, undefined)
+  } finally { ledger.close() }
+})

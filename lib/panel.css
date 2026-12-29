@@ -383,7 +383,13 @@ details {
   border-radius: 16px;
 }
 summary { cursor: pointer; font-size: 16px; font-weight: 600; }
-#form { display: grid; gap: 16px; margin-top: 14px; grid-template-columns: minmax(0,1fr); }
+#form, .review-body { display: grid; gap: 16px; margin-top: 14px; grid-template-columns: minmax(0,1fr); }
+.review-tag { color: var(--a); background: var(--soft); border-radius: 6px; font-size: 12px; padding: 3px 7px; margin-left: 5px; }
+#inspection { background: var(--bg); border-radius: 10px; padding: 12px 15px; overflow-wrap: anywhere; }
+#inspection p { color: var(--ink); }
+#inspection p + p { margin-top: 7px; }
+#inspection .warning { color: var(--warn); }
+#inspect { color: var(--a); background: var(--soft); border-color: transparent; font-weight: 600; }
 .pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
 label { display: block; font-weight: 550; min-width: 0; }
 select {

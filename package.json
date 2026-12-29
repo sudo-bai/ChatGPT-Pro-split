@@ -1,6 +1,6 @@
 {
   "name": "chatgpt-pro-split",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "private": true,
   "description": "chatgpt订阅额度切分",
   "author": "sudo-bai",
@@ -10,10 +10,11 @@
   "type": "module",
   "main": "./index.mjs",
   "keywords": ["magpie", "magpie-plugin", "magpie-page", "opencode-plugin", "codex", "chatgpt", "quota"],
-  "files": ["index.mjs", "cli.mjs", "lib", "page", "docs", "README.md", "LICENSE"],
+  "files": ["index.mjs", "gateway.hooks.mjs", "cli.mjs", "lib", "page", "docs", "README.md", "LICENSE"],
   "scripts": { "test": "node --test test/*.test.mjs" },
   "license": "MIT",
   "magpie": {
+    "hooks": "./gateway.hooks.mjs",
     "name": "ChatGPT pro split",
     "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI2OCIgaGVpZ2h0PSI2OCIgdmlld0JveD0iMCAwIDM0IDM0Ij4KICA8cmVjdCB3aWR0aD0iMzQiIGhlaWdodD0iMzQiIHJ4PSIxMCIgZmlsbD0iIzEyNGI0MCIgLz4KICA8cGF0aCBkPSJNOSAxMGg3djE0SDl6IiBmaWxsPSIjN2ZkZmI3IiAvPgogIDxwYXRoIGQ9Ik0xOSAxMGg2djE0aC02eiIgZmlsbD0iI2ZmZiIgLz4KPC9zdmc+Cg==",
     "summary": {

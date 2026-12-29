@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -26,7 +27,10 @@ import (
 	"github.com/yetone/magpie/internal/usage"
 )
 
-func TestWeeklySplitPlugin(t *testing.T) {
+func TestWeeklySplitPlugin(t *testing.T) { runSplitPlugin(t, false) }
+func TestDirectSplit(t *testing.T)       { runSplitPlugin(t, true) }
+
+func runSplitPlugin(t *testing.T, direct bool) {
 	codexSignedIn(t, "weekly@example.invalid")
 	var count, used atomic.Int32
 	reset := time.Now().Add(6 * 24 * time.Hour).Unix()
@@ -174,7 +178,57 @@ func TestWeeklySplitPlugin(t *testing.T) {
 	if pin == "" {
 		t.Fatal("no selectable account")
 	}
-	panel("bind", map[string]any{"pin": pin, "A": a.KeyID, "B": b.KeyID, "previous": map[string]any{}})
+	if !direct {
+		// Check independent logins without binding the local meter. Use C for
+		// the owner, so the original custom-key test retains its permissions.
+		c, _ := access.Authenticate(keys.C)
+		for _, change := range []struct {
+			action string
+			in     access.Change
+		}{
+			{"models-key", access.Change{Key: c.KeyID, Models: []string{"*/*"}}},
+			{"accounts-key", access.Change{Key: c.KeyID, Accounts: []string{"codex/me@example.com"}}},
+			{"accounts-key", access.Change{Key: b.KeyID, Accounts: []string{pin}}},
+			{"mcp-key", access.Change{Key: b.KeyID, MCP: []string{access.NoMCP}}},
+		} {
+			if _, err := access.Update(change.action, change.in); err != nil {
+				t.Fatal(err)
+			}
+		}
+		setLimit(t, c.KeyID, &access.Limit{Period: "week", Tokens: 15000, Models: []string{"codex/*"}})
+		before, err := access.List()
+		if err != nil {
+			t.Fatal(err)
+		}
+		report := panel("inspect", map[string]any{"A": c.KeyID, "B": b.KeyID})
+		for _, part := range []string{`"accounts":"separate"`, `"owner":"all"`, `"second":"codex"`, `"extra":[]`, `"tokens":15000`, `"scope":"codex"`, `"kind":"none"`} {
+			if !strings.Contains(string(report), part) {
+				t.Fatalf("missing %s: %.500s", part, report)
+			}
+		}
+		for _, private := range []string{c.KeyID, b.KeyID, pin, "@example", keys.C, keys.B} {
+			if strings.Contains(string(report), private) {
+				t.Fatal("private metadata in inspection")
+			}
+		}
+		after, err := access.List()
+		if err != nil || !reflect.DeepEqual(before, after) || count.Load() != 0 {
+			t.Fatal("inspection changed keys or sent a request")
+		}
+		t.Log("read-only inspection of separate accounts and native weekly budget passed")
+	}
+	panel("bind", map[string]any{"direct": direct, "pin": pin, "A": a.KeyID, "B": b.KeyID, "previous": map[string]any{}})
+	if direct {
+		if _, err := plugin.Providers(ctx); err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range []string{"chatgpt-pro-a", "chatgpt-pro-b"} {
+			p, err := provider.Find(id)
+			if err != nil || !p.IsPlugin() {
+				t.Fatalf("missing native A/B provider %s: %v", id, err)
+			}
+		}
+	}
 	if count.Load() != 0 {
 		t.Fatal("setup used model")
 	}
@@ -185,9 +239,16 @@ func TestWeeklySplitPlugin(t *testing.T) {
 		if body != "" {
 			method = "POST"
 		}
-		req, err := http.NewRequestWithContext(ctx, method, fmt.Sprintf("http://127.0.0.1:%d%s", port, path), strings.NewReader(body))
+		url := fmt.Sprintf("http://127.0.0.1:%d%s", port, path)
+		if direct {
+			url = gw.URL + path
+		}
+		req, err := http.NewRequestWithContext(ctx, method, url, strings.NewReader(body))
 		if err != nil {
 			t.Fatal(err)
+		}
+		if direct {
+			req.Header.Set("X-Forwarded-For", "198.51.100.24")
 		}
 		req.Header.Set("Authorization", "Bearer "+key)
 		req.Header.Set("Content-Type", "application/json")
@@ -200,7 +261,7 @@ func TestWeeklySplitPlugin(t *testing.T) {
 		if err != nil || r.StatusCode != want || !strings.Contains(string(b), has) {
 			t.Fatalf("%s got %d, want %d containing %q, err %v: %.750s", path, r.StatusCode, want, has, err, b)
 		}
-		if want == 429 && r.Header.Get("Retry-After") == "" {
+		if !direct && want == 429 && r.Header.Get("Retry-After") == "" {
 			t.Fatal("missing reset delay")
 		}
 		if strings.Contains(string(b), "weekly@example.invalid") || strings.Contains(string(b), "me@example.com") || strings.Contains(string(b), "sk-ws-") || strings.Contains(string(b), "sk-magpie-") {
@@ -208,39 +269,82 @@ func TestWeeklySplitPlugin(t *testing.T) {
 		}
 		t.Logf("%s %d, vendor turns %d", path, want, count.Load())
 	}
-	const body = `{"model":"codex/gpt-5.5","input":"ping","stream":true}`
-	call(keys.C, "/v1/responses", body, 401, "invalid_api_key")
-	call(keys.A, "/v1/quota", "", 200, `"remaining":50`)
-	call(keys.A, "/v1/models", "", 200, "codex/gpt-5.5")
-	call(keys.A, "/v1/responses", body, 200, "pong")
-	oldKey := keys.A
-	keys.A, err = access.Update("rotate-key", access.Change{Key: a.KeyID, Secret: hex.EncodeToString(rawKey[:5])})
-	if err != nil {
-		t.Fatal(err)
+	if direct {
+		const body = `{"model":"chatgpt-pro-a/gpt-5.5","input":"ping","stream":true}`
+		call(keys.C, "/v1/responses", "{\"model\":\"chatgpt-pro-a/gpt-5.5\",\"input\":\"ping\"}", 403, "split_key_forbidden")
+		call(keys.A, "/v1/models", "", 200, "chatgpt-pro-a/gpt-5.5")
+		call(keys.B, "/v1/models", "", 200, "chatgpt-pro-b/gpt-5.5")
+		call(keys.B, "/v1/responses", body, 403, "error")
+		call(keys.A, "/v1/responses", strings.Replace(body, "chatgpt-pro-a", "codex", 1), 403, "error")
+		if count.Load() != 0 {
+			t.Fatal("cross-key or raw model reached vendor")
+		}
+		call(keys.A, "/v1/responses", body, 200, "pong")
+		oldKey := keys.A
+		keys.A, err = access.Update("rotate-key", access.Change{Key: a.KeyID, Secret: hex.EncodeToString(rawKey[:5])})
+		if err != nil {
+			t.Fatal(err)
+		}
+		call(oldKey, "/v1/responses", body, 401, "error")
+		call(keys.A, "/v1/responses/compact", fmt.Sprintf(compactAsked, "chatgpt-pro-a/gpt-5.5"), 400, "not supported")
+		call(keys.A, "/v1/responses", body, 200, "pong")
+		// Streaming keepalives may have committed the HTTP headers during settlement.
+		call(keys.A, "/v1/responses", body, 200, "response.failed")
+		call(keys.A, "/v1/responses", strings.Replace(body, "true", "false", 1), 429, "Weekly quota exhausted")
+		if count.Load() != 2 {
+			t.Fatal("exhausted A reached the vendor")
+		}
+		if _, err = access.Update("off-key", access.Change{Key: b.KeyID}); err != nil {
+			t.Fatal(err)
+		}
+		call(keys.B, "/v1/responses", strings.Replace(body, "pro-a", "pro-b", 1), 401, "error")
+		if _, err = access.Update("on-key", access.Change{Key: b.KeyID}); err != nil {
+			t.Fatal(err)
+		}
+		call(keys.B, "/v1/chat/completions", `{"model":"chatgpt-pro-b/gpt-5.5","messages":[{"role":"user","content":"ping"}]}`, 200, "pong")
+		call(keys.B, "/v1/responses", strings.Replace(strings.Replace(body, "pro-a", "pro-b", 1), "true", "false", 1), 429, "Weekly quota exhausted")
+		if count.Load() != 3 {
+			t.Fatal("unexpected extra turn")
+		}
+	} else {
+		const body = `{"model":"codex/gpt-5.5","input":"ping","stream":true}`
+		call(keys.C, "/v1/responses", body, 401, "invalid_api_key")
+		call(keys.A, "/v1/quota", "", 200, `"remaining":50`)
+		call(keys.A, "/v1/models", "", 200, "codex/gpt-5.5")
+		call(keys.A, "/v1/responses", body, 200, "pong")
+		oldKey := keys.A
+		keys.A, err = access.Update("rotate-key", access.Change{Key: a.KeyID, Secret: hex.EncodeToString(rawKey[:5])})
+		if err != nil {
+			t.Fatal(err)
+		}
+		call(oldKey, "/v1/responses", body, 401, "invalid_api_key")
+		call(keys.A, "/v1/responses/compact", fmt.Sprintf(compactAsked, "codex/gpt-5.5"), 200, "response.compaction")
+		call(keys.A, "/v1/responses", body, 429, "weekly_quota_exhausted")
+		if count.Load() != 2 {
+			t.Fatal("exhausted A reached the vendor")
+		}
+		if _, err = access.Update("off-key", access.Change{Key: b.KeyID}); err != nil {
+			t.Fatal(err)
+		}
+		call(keys.B, "/v1/responses", body, 401, "invalid_api_key")
+		if _, err = access.Update("on-key", access.Change{Key: b.KeyID}); err != nil {
+			t.Fatal(err)
+		}
+		call(keys.B, "/v1/quota", "", 200, `"remaining":50`)
+		call(keys.B, "/v1/chat/completions", `{"model":"gpt-5.5","messages":[{"role":"user","content":"ping"}]}`, 200, "pong")
+		call(keys.B, "/v1/responses", body, 429, "weekly_quota_exhausted")
+		if count.Load() != 3 {
+			t.Fatal("unexpected extra turn")
+		}
+		call(keys.B, "/v1/quota", "", 200, `"remaining":0`)
 	}
-	call(oldKey, "/v1/responses", body, 401, "invalid_api_key")
-	call(keys.A, "/v1/responses/compact", fmt.Sprintf(compactAsked, "codex/gpt-5.5"), 200, "response.compaction")
-	call(keys.A, "/v1/responses", body, 429, "weekly_quota_exhausted")
-	if count.Load() != 2 {
-		t.Fatal("exhausted A reached the vendor")
-	}
-	if _, err = access.Update("off-key", access.Change{Key: b.KeyID}); err != nil {
-		t.Fatal(err)
-	}
-	call(keys.B, "/v1/responses", body, 401, "invalid_api_key")
-	if _, err = access.Update("on-key", access.Change{Key: b.KeyID}); err != nil {
-		t.Fatal(err)
-	}
-	call(keys.B, "/v1/quota", "", 200, `"remaining":50`)
-	call(keys.B, "/v1/chat/completions", `{"model":"gpt-5.5","messages":[{"role":"user","content":"ping"}]}`, 200, "pong")
-	call(keys.B, "/v1/responses", body, 429, "weekly_quota_exhausted")
-	if count.Load() != 3 {
-		t.Fatal("unexpected extra turn")
-	}
-	call(keys.B, "/v1/quota", "", 200, `"remaining":0`)
 	turns := map[string]int{}
 	for _, record := range usage.Load(time.Time{}) {
-		if record.Provider == "codex" && record.Status == 200 {
+		expected := record.Provider == "codex"
+		if direct {
+			expected = strings.HasPrefix(record.Provider, "chatgpt-pro-")
+		}
+		if expected && record.Status == 200 {
 			turns[record.CallerKeyID]++
 		}
 	}
